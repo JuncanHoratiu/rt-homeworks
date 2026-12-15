@@ -1,5 +1,6 @@
 package ssatr.device;
 
+import java.util.Locale;
 import java.util.concurrent.BlockingQueue;
 
 /**
@@ -45,6 +46,61 @@ public class AperiodicCommandTask implements Runnable {
         //   - o comandă necunoscută sau un parametru invalid nu trebuie să
         //     oprească taskul: publicați "ERROR <motiv>"
         //
-        // Vezi exemplul exemple/01-taskuri/.../AperiodicTaskExample.java
+        while (!Thread.currentThread().isInterrupted()) {
+    try {
+        String rawCommand = commands.take();
+        String[] parts = rawCommand.trim().split(" ");
+        String commandName = parts[0].toUpperCase();
+        String responseText;
+
+        try {
+            switch (commandName) {
+                case "SET_INTERVAL":
+                    if (parts.length < 2) throw new IllegalArgumentException("Lipsește parametrul (ms)");
+                    long newInterval = Long.parseLong(parts[1]);
+                    periodic.setPeriodMs(newInterval);
+                    responseText = "OK " + rawCommand;
+                    break;
+                    
+                case "SET_THRESHOLD":
+                    if (parts.length < 2) throw new IllegalArgumentException("Lipsește parametrul (valoare)");
+                    double newThreshold = Double.parseDouble(parts[1]);
+                    periodic.setThreshold(newThreshold);
+                    responseText = "OK " + rawCommand;
+                    break;
+                    
+                case "RESET":
+                    sensor.reset();
+                    responseText = "OK RESET";
+                    break;
+                    
+                case "STATUS":
+                    long currentPeriod = periodic.getPeriodMs();
+                    double currentThreshold = periodic.getThreshold();
+                    responseText = "OK STATUS T=" + currentPeriod + " Prag=" + currentThreshold;
+                    break;
+                    
+                default:
+                    responseText = "ERROR Comandă necunoscută: " + commandName;
+                    break;
+            }
+        } catch (NumberFormatException e) {
+            responseText = "ERROR Parametru invalid pentru " + commandName;
+        } catch (Exception e) {
+            responseText = "ERROR " + e.getMessage();
+        }
+
+        long timestamp = System.currentTimeMillis();
+        String payload = String.format(Locale.US, "%s;%d;%s", deviceId, timestamp, responseText);
+        
+        mqtt.publish(Config.statusTopic(deviceId), payload);
+        
+    } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        break;
+    } catch (Exception e) {
+        System.err.println("Eroare neașteptată în AperiodicCommandTask: " + e.getMessage());
+    }
+}
     }
 }

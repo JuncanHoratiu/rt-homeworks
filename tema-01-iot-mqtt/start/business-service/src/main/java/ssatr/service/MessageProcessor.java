@@ -26,13 +26,42 @@ public class MessageProcessor implements Runnable {
     }
 
     @Override
-    public void run() {
-        // TODO 4: într-o buclă:
-        //   - preluați un mesaj: inbox.take()
-        //   - salvați mesajul în fișierul CSV: storage.append(kind, mesaj)
-        //     (CsvStorage este gata implementată)
-        //   - actualizați dashboard-ul, în funcție de kind
-        //   - alarmele și confirmările se afișează imediat în consolă
-        //   - un mesaj greșit (format invalid) nu trebuie să oprească thread-ul
+        public void run() {
+            // TODO 4: într-o buclă:
+            //   - preluați un mesaj: inbox.take()
+            //   - salvați mesajul în fișierul CSV: storage.append(kind, mesaj)
+            //     (CsvStorage este gata implementată)
+            //   - actualizați dashboard-ul, în funcție de kind
+            //   - alarmele și confirmările se afișează imediat în consolă
+            //   - un mesaj greșit (format invalid) nu trebuie să oprească thread-ul
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                String mesaj = inbox.take();
+                storage.append(kind, mesaj);
+                try {
+                    String[] parts = mesaj.split(";");
+                    if (parts.length < 3) {
+                        throw new IllegalArgumentException("Format invalid (prea puține câmpuri)");
+                    }
+
+                    String deviceId = parts[0];
+                    long timestamp = Long.parseLong(parts[1]);
+                    if ("telemetry".equals(kind)) {
+                        double temperatura = Double.parseDouble(parts[2]);
+                        dashboard.updateTelemetry(deviceId, temperatura, timestamp);
+                    } else if ("alarm".equals(kind)) {
+                        System.out.println("\n[ALARMĂ] " + mesaj);
+                        dashboard.incrementAlarms(deviceId);
+                    } else if ("status".equals(kind)) {
+                        System.out.println("\n[STATUS] " + mesaj);
+                    }
+                } catch (Exception e) {
+                    System.err.println("Eroare la procesarea mesajului (" + kind + "): " + mesaj + " - " + e.getMessage());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
     }
 }

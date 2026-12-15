@@ -1,5 +1,6 @@
 package ssatr.device;
 
+import java.util.Locale;
 import java.util.concurrent.BlockingQueue;
 
 /**
@@ -47,6 +48,32 @@ public class PeriodicTelemetryTask implements Runnable {
         //
         // periodMs se poate schimba în timpul rulării (comanda SET_INTERVAL),
         // deci citiți-l la fiecare job.
+long nextReleaseTime = System.nanoTime();
+while (!Thread.currentThread().isInterrupted()) {
+    try {
+        long currentPeriodNanos = periodMs * 1_000_000L;
+        long now = System.nanoTime();
+        long delayNanos = nextReleaseTime - now;
+        if (delayNanos > 0) {
+            long delayMs = delayNanos / 1_000_000L;
+            int delayNanosPart = (int) (delayNanos % 1_000_000L);
+            Thread.sleep(delayMs, delayNanosPart);
+        }
+        nextReleaseTime += currentPeriodNanos;
+        double temperatura = sensor.read();
+        long timestamp = System.currentTimeMillis();
+        String payload = String.format(Locale.US, "%s;%d;%.2f", deviceId, timestamp, temperatura);
+        mqtt.publish(Config.telemetryTopic(deviceId), payload);
+        if (temperatura > threshold) {
+            alarmEvents.offer(temperatura);
+        }
+    } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        break;
+    } catch (Exception e) {
+        System.err.println("Eroare in taskul periodic: " + e.getMessage());
+    }
+}
     }
 
     public void setPeriodMs(long periodMs) {

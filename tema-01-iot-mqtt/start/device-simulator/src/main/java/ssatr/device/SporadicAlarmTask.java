@@ -1,5 +1,6 @@
 package ssatr.device;
 
+import java.util.Locale;
 import java.util.concurrent.BlockingQueue;
 
 /**
@@ -18,11 +19,13 @@ public class SporadicAlarmTask implements Runnable {
     private final String deviceId;
     private final MqttConnection mqtt;
     private final BlockingQueue<Double> alarmEvents;
+    private final PeriodicTelemetryTask periodicTask;
 
-    public SporadicAlarmTask(String deviceId, MqttConnection mqtt, BlockingQueue<Double> alarmEvents) {
+    public SporadicAlarmTask(String deviceId, MqttConnection mqtt, BlockingQueue<Double> alarmEvents, PeriodicTelemetryTask periodicTask) {
         this.deviceId = deviceId;
         this.mqtt = mqtt;
         this.alarmEvents = alarmEvents;
+        this.periodicTask = periodicTask;
     }
 
     @Override
@@ -36,6 +39,25 @@ public class SporadicAlarmTask implements Runnable {
         //     (pragul curent poate fi transmis împreună cu temperatura sau
         //      citit din PeriodicTelemetryTask; alegeți și justificați în raport)
         //
-        // Vezi exemplul exemple/01-taskuri/.../SporadicTaskExample.java
+        long lastReleaseTime = 0; // Păstrează momentul ultimei alarme trimise
+while (!Thread.currentThread().isInterrupted()) {
+    try {
+        Double temperatura = alarmEvents.take();
+        long now = System.currentTimeMillis();
+        if (now - lastReleaseTime < MIN_INTERARRIVAL_MS) {
+            System.out.println("[" + deviceId + "] Alarma respinsă: a sosit prea repede (interval < " + MIN_INTERARRIVAL_MS + " ms)");
+            continue; // Sărim peste publicare și așteptăm următorul eveniment
+        }
+        lastReleaseTime = now;
+        double prag = periodicTask.getThreshold(); // <-- Atenție: ajustează aici în funcție de cum e declarat pragul în proiectul tău
+        String payload = String.format(Locale.US, "%s;%d;%.2f;%.2f", deviceId, now, temperatura, prag);
+        mqtt.publish(Config.alarmTopic(deviceId), payload);
+    } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        break;
+    } catch (Exception e) {
+        System.err.println("Eroare în SporadicAlarmTask: " + e.getMessage());
+    }
+}
     }
 }
